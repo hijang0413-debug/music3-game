@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STAGE DIRECTOR: 라이브 공연 시뮬레이터</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #090a0f;
+            color: #f8fafc;
+            user-select: none;
+            overflow-x: hidden;
+        }
+        .font-digital {
+            font-family: 'Orbitron', sans-serif;
+        }
+        /* 콘솔 페이더 커스텀 스타일 */
+        input[type=range].fader {
+            -webkit-appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type=range].fader::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 10px;
+            background: #1e293b;
+            border-radius: 999px;
+            border: 1px solid #334155;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.6);
+        }
+        input[type=range].fader::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 26px;
+            width: 18px;
+            border-radius: 4px;
+            background: linear-gradient(180deg, #f8fafc 0%, #94a3b8 100%);
+            border: 1px solid #475569;
+            margin-top: -9px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.5);
+        }
+        input[type=range].fader:focus {
+            outline: none;
+        }
+        /* 레벨 미터 애니메이션 */
+        .meter-bar {
+            transition: height 0.08s ease-out, background-color 0.2s;
+        }
+        /* 버튼 입체감 */
+        .console-btn {
+            transition: all 0.1s ease;
+            box-shadow: 0 4px 0 #1e293b;
+        }
+        .console-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #1e293b;
+        }
+        .console-btn-active {
+            box-shadow: 0 0 15px rgba(56, 189, 248, 0.6), inset 0 0 8px rgba(255,255,255,0.4);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-3 sm:p-6">
+
+    <!-- 상단 헤더 & 상태 바 -->
+    <header class="w-full max-w-4xl flex flex-wrap items-center justify-between bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 mb-4 shadow-lg">
+        <div class="flex items-center gap-3">
+            <div class="w-3 h-3 rounded-full bg-red-500 animate-pulse" id="onAirDot"></div>
+            <div>
+                <h1 class="text-lg sm:text-xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-400">
+                    LIVE STAGE DIRECTOR
+                </h1>
+                <p class="text-xs text-slate-400">무대 연출 & 하모니 컨트롤 시뮬레이터</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-4 sm:gap-6 mt-2 sm:mt-0 w-full sm:w-auto justify-between sm:justify-end">
+            <!-- 사운드 상태 표시 및 테스트 버튼 -->
+            <button id="audioStatusBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 flex items-center gap-1.5 hover:bg-slate-700 transition">
+                <span id="audioLed" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span id="audioStatusText">🔊 사운드 테스트</span>
+            </button>
+            <!-- 타이머 -->
+            <div class="text-center">
+                <span class="text-[10px] text-slate-400 block uppercase">Show Time</span>
+                <span id="timerDisplay" class="font-digital text-lg sm:text-xl font-bold text-cyan-300">01:00</span>
+            </div>
+            <!-- 관객 열기 (체력) -->
+            <div class="w-28 sm:w-36">
+                <div class="flex justify-between text-[10px] mb-1">
+                    <span class="text-slate-400">관객 열기</span>
+                    <span id="hypeText" class="font-bold text-pink-400">70%</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                    <div id="hypeBar" class="h-full bg-gradient-to-r from-pink-500 to-amber-400 transition-all duration-200" style="width: 70%;"></div>
+                </div>
+            </div>
+            <!-- 점수 -->
+            <div class="text-right">
+                <span class="text-[10px] text-slate-400 block uppercase">Score</span>
+                <span id="scoreDisplay" class="font-digital text-lg sm:text-xl font-bold text-amber-300">0</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 무대 스크린 (Canvas) -->
+    <main class="w-full max-w-4xl flex-1 flex flex-col gap-4">
+        <div class="relative w-full h-56 sm:h-72 bg-slate-950 rounded-2xl border-2 border-slate-800 overflow-hidden shadow-2xl">
+            <canvas id="stageCanvas" class="w-full h-full block"></canvas>
+            
+            <!-- 무대 위 실시간 디렉팅 알림 배너 -->
+            <div id="cueBanner" class="absolute top-3 left-1/2 -translate-x-1/2 bg-slate-900/90 border border-cyan-500/50 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold text-cyan-200 shadow-lg flex items-center gap-2 transition-all">
+                <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+                <span id="cueText">공연 시작 버튼을 눌러 무대를 오픈하세요!</span>
+            </div>
+
+            <!-- 하울링/노이즈 경고 오버레이 -->
+            <div id="warningOverlay" class="hidden absolute inset-0 bg-red-500/20 border-4 border-red-500 pointer-events-none flex items-center justify-center">
+                <span class="bg-red-600 text-white font-black px-4 py-1 rounded-lg text-sm sm:text-base animate-bounce shadow-lg">
+                    ⚠️ 출력 과부하! 밸런스를 낮추거나 [노이즈 제어]를 누르세요!
+                </span>
+            </div>
+
+            <!-- 시작 / 결과 모달 오버레이 -->
+            <div id="gameModal" class="absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-10">
+                <h2 id="modalTitle" class="text-2xl sm:text-3xl font-black mb-2 text-white">무대 뒤의 지휘자</h2>
+                <p id="modalDesc" class="text-xs sm:text-sm text-slate-300 max-w-md mb-5 leading-relaxed">
+                    공연의 모든 요소는 하나의 조화로 완성됩니다.<br>
+                    무대 위 아티스트의 흐름에 맞춰 <b>[메인 / 반주 / 공간]</b> 밸런스를 적정선(초록 구역)에 유지하고, 타이밍에 맞춰 <b>특수 효과</b>를 발동하세요!
+                </p>
+                <button id="startBtn" class="px-8 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold rounded-xl shadow-lg shadow-cyan-500/30 transition transform hover:scale-105 active:scale-95">
+                    공연 시작하기 (ON AIR)
+                </button>
+            </div>
+        </div>
+
+        <!-- 무대 총괄 컨트롤 데크 (콘솔) -->
+        <section class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+            <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
+                <span class="text-xs font-bold tracking-wider text-slate-400 uppercase">Master Stage Console</span>
+                <span class="text-[11px] text-slate-500">목표: 각 채널의 게이지를 <span class="text-emerald-400 font-bold">적정 구역</span>에 맞추세요</span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+                
+                <!-- 3채널 밸런스 페이더 영역 (7칸) -->
+                <div class="md:col-span-7 grid grid-cols-3 gap-3 bg-slate-950/70 p-3 rounded-xl border border-slate-800/80">
+                    
+                    <!-- 채널 1: 메인 보컬/퍼포먼스 -->
+                    <div class="flex flex-col items-center">
+                        <div class="flex items-center justify-between w-full text-[11px] font-bold mb-2">
+                            <span class="text-cyan-400">CH.1 메인</span>
+                            <span id="val1" class="font-digital text-slate-300">50</span>
+                        </div>
+                        <div class="relative w-full h-24 bg-slate-900 rounded-lg border border-slate-800 p-1.5 flex justify-center gap-2 mb-3">
+                            <div id="targetZone1" class="w-3 bg-emerald-500/30 border border-emerald-400 rounded-sm absolute transition-all duration-500" style="bottom: 40%; height: 25%;"></div>
+                            <div class="w-3 h-full bg-slate-800 rounded-sm flex items-end overflow-hidden">
+                                <div id="meter1" class="meter-bar w-full bg-cyan-400" style="height: 50%;"></div>
+                            </div>
+                        </div>
+                        <input type="range" id="fader1" min="0" max="100" value="50" class="fader w-full">
+                        <span class="text-[10px] text-slate-400 mt-1.5">무대 중심</span>
+                    </div>
+
+                    <!-- 채널 2: 반주/공간감 -->
+                    <div class="flex flex-col items-center">
+                        <div class="flex items-center justify-between w-full text-[11px] font-bold mb-2">
+                            <span class="text-purple-400">CH.2 반주</span>
+                            <span id="val2" class="font-digital text-slate-300">50</span>
+                        </div>
+                        <div class="relative w-full h-24 bg-slate-900 rounded-lg border border-slate-800 p-1.5 flex justify-center gap-2 mb-3">
+                            <div id="targetZone2" class="w-3 bg-emerald-500/30 border border-emerald-400 rounded-sm absolute transition-all duration-500" style="bottom: 35%; height: 25%;"></div>
+                            <div class="w-3 h-full bg-slate-800 rounded-sm flex items-end overflow-hidden">
+                                <div id="meter2" class="meter-bar w-full bg-purple-400" style="height: 50%;"></div>
+                            </div>
+                        </div>
+                        <input type="range" id="fader2" min="0" max="100" value="50" class="fader w-full">
+                        <span class="text-[10px] text-slate-400 mt-1.5">배경 하모니</span>
+                    </div>
+
+                    <!-- 채널 3: 조명/분위기 -->
+                    <div class="flex flex-col items-center">
+                        <div class="flex items-center justify-between w-full text-[11px] font-bold mb-2">
+                            <span class="text-amber-400">CH.3 공간/조명</span>
+                            <span id="val3" class="font-digital text-slate-300">50</span>
+                        </div>
+                        <div class="relative w-full h-24 bg-slate-900 rounded-lg border border-slate-800 p-1.5 flex justify-center gap-2 mb-3">
+                            <div id="targetZone3" class="w-3 bg-emerald-500/30 border border-emerald-400 rounded-sm absolute transition-all duration-500" style="bottom: 45%; height: 25%;"></div>
+                            <div class="w-3 h-full bg-slate-800 rounded-sm flex items-end overflow-hidden">
+                                <div id="meter3" class="meter-bar w-full bg-amber-400" style="height: 50%;"></div>
+                            </div>
+                        </div>
+                        <input type="range" id="fader3" min="0" max="100" value="50" class="fader w-full">
+                        <span class="text-[10px] text-slate-400 mt-1.5">무대 연출</span>
+                    </div>
+
+                </div>
+
+                <!-- 특수 효과 & 리액션 트리거 패드 (5칸) -->
+                <div class="md:col-span-5 flex flex-col justify-between h-full bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/80">
+                    <div>
+                        <span class="text-xs font-bold text-slate-300 block mb-1">STAGE CUE PADS (타이밍 연출)</span>
+                        <p class="text-[11px] text-slate-400 mb-3">상단 안내에 맞춰 버튼을 누르면 보너스 점수를 얻습니다.</p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button id="fxSpot" class="console-btn bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 rounded-xl p-3 flex flex-col items-center justify-center gap-1">
+                            <span class="text-lg">🔦</span>
+                            <span class="text-xs font-bold text-cyan-300">스포트라이트</span>
+                        </button>
+                        <button id="fxLaser" class="console-btn bg-slate-800 hover:bg-slate-700 border border-purple-500/40 rounded-xl p-3 flex flex-col items-center justify-center gap-1">
+                            <span class="text-lg">⚡</span>
+                            <span class="text-xs font-bold text-purple-300">레이저 웨이브</span>
+                        </button>
+                        <button id="fxFire" class="console-btn bg-slate-800 hover:bg-slate-700 border border-amber-500/40 rounded-xl p-3 flex flex-col items-center justify-center gap-1">
+                            <span class="text-lg">🔥</span>
+                            <span class="text-xs font-bold text-amber-300">특수 불꽃</span>
+                        </button>
+                        <button id="fxStabilize" class="console-btn bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 rounded-xl p-3 flex flex-col items-center justify-center gap-1">
+                            <span class="text-lg">🎛️</span>
+                            <span class="text-xs font-bold text-emerald-300">노이즈 제어</span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+    </main>
+
+    <script>
+        /**
+         * LIVE STAGE DIRECTOR - 완전 무결점 통합 사운드 & 게임 엔진
+         */
+        const canvas = document.getElementById('stageCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI 요소 참조
+        const startBtn = document.getElementById('startBtn');
+        const audioStatusBtn = document.getElementById('audioStatusBtn');
+        const audioLed = document.getElementById('audioLed');
+        const audioStatusText = document.getElementById('audioStatusText');
+        const gameModal = document.getElementById('gameModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalDesc = document.getElementById('modalDesc');
+        const timerDisplay = document.getElementById('timerDisplay');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const hypeBar = document.getElementById('hypeBar');
+        const hypeText = document.getElementById('hypeText');
+        const cueText = document.getElementById('cueText');
+        const warningOverlay = document.getElementById('warningOverlay');
+
+        // 페이더 및 미터 요소
+        const faders = [
+            document.getElementById('fader1'),
+            document.getElementById('fader2'),
+            document.getElementById('fader3')
+        ];
+        const vals = [
+            document.getElementById('val1'),
+            document.getElementById('val2'),
+            document.getElementById('val3')
+        ];
+        const meters = [
+            document.getElementById('meter1'),
+            document.getElementById('meter2'),
+            document.getElementById('meter3')
+        ];
+        const targetZones = [
+            document.getElementById('targetZone1'),
+            document.getElementById('targetZone2'),
+            document.getElementById('targetZone3')
+        ];
+
+        // 게임 상태 변수
+        let isPlaying = false;
+        let timeLeft = 60;
+        let score = 0;
+        let hype = 70;
+        let targets = [45, 40, 50];
+        let targetHeight = 25;
+        let activeCue = null;
+        let cueTimer = 0;
+        let feedbackSurge = false;
+
+        // 무대 시각 효과 파티클
+        let particles = [];
+        let stagePulse = 0;
+        let activeEffectVisual = { type: null, alpha: 0 };
+
+        // Web Audio API 변수
+        let audioCtx = null;
+        let masterGain = null;
+        let leadGain = null;
+        let bgGain = null;
+        let delayNode = null;
+        let delayGain = null;
+        let feedbackOsc = null;
+        let feedbackGain = null;
+        let beatInterval = null;
+        let audioInitialized = false;
+
+        // 오디오 상태 UI 갱신
+        function updateAudioUI(active) {
+            if (active) {
+                audioLed.className = "w-2 h-2 rounded-full bg-emerald-400 animate-ping";
+                audioStatusText.textContent = "🔊 사운드 작동 중";
+                audioStatusText.className = "text-emerald-300";
+            } else {
+                audioLed.className = "w-2 h-2 rounded-full bg-amber-400";
+                audioStatusText.textContent = "🔊 사운드 대기";
+                audioStatusText.className = "text-slate-300";
+            }
+        }
+
+        // 단일 신디사이저 음 재생
+        function playSynthNote(freq, type, duration, targetNode, startTime, volume = 0.5) {
+            if (!audioCtx || !targetNode) return;
+            const osc = audioCtx.createOscillator();
+            const env = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, startTime);
+
+            env.gain.setValueAtTime(0.001, startTime);
+            env.gain.linearRampToValueAtTime(volume, startTime + 0.02);
+            env.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+            osc.connect(env);
+            env.connect(targetNode);
+
+            osc.start(startTime);
+            osc.stop(startTime + duration + 0.05);
+        }
+
+        // 킥 드럼 합성음
+        function playKick(startTime) {
+            if (!audioCtx || !bgGain) return;
+            const osc = audioCtx.createOscillator();
+            const env = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(140, startTime);
+            osc.frequency.exponentialRampToValueAtTime(38, startTime + 0.16);
+
+            env.gain.setValueAtTime(0.9, startTime);
+            env.gain.exponentialRampToValueAtTime(0.001, startTime + 0.22);
+
+            osc.connect(env);
+            env.connect(bgGain);
+
+            osc.start(startTime);
+            osc.stop(startTime + 0.25);
+        }
+
+        // 하이햇 심벌 합성음
+        function playHihat(startTime) {
+            if (!audioCtx || !bgGain) return;
+            const bufferSize = audioCtx.sampleRate * 0.05;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'highpass';
+            filter.frequency.value = 7000;
+
+            const env = audioCtx.createGain();
+            env.gain.setValueAtTime(0.25, startTime);
+            env.gain.exponentialRampToValueAtTime(0.001, startTime + 0.05);
+
+            noise.connect(filter);
+            filter.connect(env);
+            env.connect(bgGain);
+
+            noise.start(startTime);
+        }
+
+        // 오디오 엔진 초기화 (사용자 클릭 시 동기적으로 즉시 활성화)
+        function initAudio() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!audioCtx) {
+                    audioCtx = new AudioContext();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+
+                if (audioInitialized) {
+                    updateAudioUI(true);
+                    return;
+                }
+
+                // 마스터 게인
+                masterGain = audioCtx.createGain();
+                masterGain.gain.value = 0.85;
+                masterGain.connect(audioCtx.destination);
+
+                // 채널 1 (메인 멜로디) & 채널 2 (배경 반주/드럼)
+                leadGain = audioCtx.createGain();
+                leadGain.gain.value = 0.5;
+
+                bgGain = audioCtx.createGain();
+                bgGain.gain.value = 0.5;
+
+                // 채널 3 (공간감 에코/딜레이)
+                delayNode = audioCtx.createDelay();
+                delayNode.delayTime.value = 0.24;
+                delayGain = audioCtx.createGain();
+                delayGain.gain.value = 0.35;
+
+                delayNode.connect(delayGain);
+                delayGain.connect(delayNode);
+                delayGain.connect(masterGain);
+
+                leadGain.connect(masterGain);
+                leadGain.connect(delayNode);
+                bgGain.connect(masterGain);
+
+                // 과부하 하울링 사운드 노드
+                feedbackOsc = audioCtx.createOscillator();
+                feedbackOsc.type = 'sine';
+                feedbackOsc.frequency.value = 2150;
+                feedbackGain = audioCtx.createGain();
+                feedbackGain.gain.value = 0.0;
+                feedbackOsc.connect(feedbackGain);
+                feedbackGain.connect(masterGain);
+                feedbackOsc.start();
+
+                // 16스텝 라이브 루프 시퀀서
+                const leadNotes = [
+                    523.25, 0, 659.25, 587.33,
+                    659.25, 783.99, 0, 659.25,
+                    587.33, 523.25, 587.33, 659.25,
+                    523.25, 0, 392.00, 0
+                ];
+                const chords = [
+                    [261.63, 329.63, 392.00], // C
+                    [220.00, 261.63, 329.63], // Am
+                    [174.61, 220.00, 261.63], // F
+                    [196.00, 246.94, 293.66]  // G
+                ];
+                let step = 0;
+
+                beatInterval = setInterval(() => {
+                    if (!isPlaying || !audioCtx) return;
+                    if (audioCtx.state === 'suspended') {
+                        audioCtx.resume();
+                    }
+                    const now = audioCtx.currentTime;
+
+                    // 페이더 값 실시간 연동
+                    const v1 = parseInt(faders[0].value) / 100;
+                    const v2 = parseInt(faders[1].value) / 100;
+                    const v3 = parseInt(faders[2].value) / 100;
+
+                    leadGain.gain.setTargetAtTime(v1 * 0.7, now, 0.03);
+                    bgGain.gain.setTargetAtTime(v2 * 0.7, now, 0.03);
+                    delayGain.gain.setTargetAtTime(v3 * 0.55, now, 0.03);
+
+                    // 4박자 킥 & 오프비트 하이햇
+                    if (step % 4 === 0) {
+                        playKick(now);
+                        stagePulse = 1.0;
+                    }
+                    if (step % 2 === 1) {
+                        playHihat(now);
+                    }
+
+                    // 4스텝마다 코드 패드 연주
+                    if (step % 4 === 0) {
+                        const chord = chords[Math.floor(step / 4) % chords.length];
+                        chord.forEach(freq => {
+                            playSynthNote(freq, 'sawtooth', 0.55, bgGain, now, 0.14);
+                        });
+                    }
+
+                    // 메인 리드 멜로디 연주
+                    const noteFreq = leadNotes[step % leadNotes.length];
+                    if (noteFreq > 0) {
+                        playSynthNote(noteFreq, 'triangle', 0.22, leadGain, now, 0.45);
+                    }
+
+                    step++;
+                }, 170);
+
+                audioInitialized = true;
+                updateAudioUI(true);
+            } catch (err) {
+                console.error("오디오 초기화 오류:", err);
+            }
+        }
+
+        // 특수효과음 재생
+        function playFxSound(type) {
+            if (!audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const now = audioCtx.currentTime;
+            try {
+                if (type === 'spot') {
+                    playSynthNote(880, 'sine', 0.3, masterGain, now, 0.5);
+                    playSynthNote(1318.5, 'sine', 0.4, masterGain, now + 0.08, 0.5);
+                } else if (type === 'laser') {
+                    const osc = audioCtx.createOscillator();
+                    const env = audioCtx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(1400, now);
+                    osc.frequency.exponentialRampToValueAtTime(180, now + 0.3);
+                    env.gain.setValueAtTime(0.45, now);
+                    env.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+                    osc.connect(env);
+                    env.connect(masterGain);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                } else if (type === 'fire') {
+                    playKick(now);
+                    playSynthNote(110, 'sawtooth', 0.4, masterGain, now, 0.6);
+                } else if (type === 'stabilize') {
+                    playSynthNote(523.25, 'triangle', 0.18, masterGain, now, 0.5);
+                    playSynthNote(659.25, 'triangle', 0.18, masterGain, now + 0.08, 0.5);
+                    playSynthNote(1046.5, 'triangle', 0.3, masterGain, now + 0.16, 0.5);
+                }
+            } catch (e) {}
+        }
+
+        // 상단 사운드 테스트 버튼 이벤트
+        audioStatusBtn.addEventListener('click', () => {
+            initAudio();
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                playSynthNote(523.25, 'triangle', 0.2, masterGain, now, 0.6);
+                playSynthNote(659.25, 'triangle', 0.2, masterGain, now + 0.1, 0.6);
+                playSynthNote(783.99, 'triangle', 0.3, masterGain, now + 0.2, 0.6);
+            }
+        });
+
+        // 캔버스 해상도 맞추기
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // 페이더 입력 처리
+        faders.forEach((fader, idx) => {
+            fader.addEventListener('input', (e) => {
+                vals[idx].textContent = e.target.value;
+            });
+        });
+
+        // 목표 구역 랜덤 업데이트
+        function randomizeTargets() {
+            for (let i = 0; i < 3; i++) {
+                targets[i] = Math.floor(Math.random() * 55) + 15;
+                targetZones[i].style.bottom = `${targets[i]}%`;
+                targetZones[i].style.height = `${targetHeight}%`;
+            }
+        }
+
+        // 특수 효과 큐 생성
+        const cueList = [
+            { id: 'spot', text: '🔦 클라이맥스! [스포트라이트]를 비추세요!' },
+            { id: 'laser', text: '⚡ 비트 전환! [레이저 웨이브]를 발사하세요!' },
+            { id: 'fire', text: '🔥 함성 유도! [특수 불꽃]을 터뜨리세요!' }
+        ];
+
+        function triggerRandomCue() {
+            if (activeCue || feedbackSurge) return;
+            const chosen = cueList[Math.floor(Math.random() * cueList.length)];
+            activeCue = chosen.id;
+            cueTimer = 5;
+            cueText.textContent = chosen.text;
+            cueText.parentElement.classList.add('border-amber-400', 'bg-amber-950/90');
+        }
+
+        function clearCue() {
+            activeCue = null;
+            cueTimer = 0;
+            cueText.parentElement.classList.remove('border-amber-400', 'bg-amber-950/90');
+            if (isPlaying && !feedbackSurge) {
+                cueText.textContent = '무대 밸런스를 초록색 적정 구역에 맞추세요!';
+            }
+        }
+
+        // 특수 효과 패드 클릭 핸들러
+        function handlePadClick(type) {
+            if (!isPlaying) return;
+            playFxSound(type);
+            activeEffectVisual = { type, alpha: 1.0 };
+
+            if (type === 'stabilize') {
+                if (feedbackSurge) {
+                    feedbackSurge = false;
+                    warningOverlay.classList.add('hidden');
+                    if (feedbackGain && audioCtx) {
+                        feedbackGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+                    }
+                    score += 300;
+                    hype = Math.min(100, hype + 10);
+                    cueText.textContent = '✅ 노이즈 제어 완료! 깔끔한 무대가 복구되었습니다!';
+                    spawnParticles('#10b981', 25);
+                } else {
+                    score += 50;
+                }
+                return;
+            }
+
+            if (activeCue === type) {
+                score += 500;
+                hype = Math.min(100, hype + 12);
+                cueText.textContent = '🎉 완벽한 타이밍! 관객들이 열광합니다! (+500)';
+                spawnParticles('#38bdf8', 35);
+                clearCue();
+            } else {
+                score += 30;
+                spawnParticles('#a855f7', 12);
+            }
+        }
+
+        document.getElementById('fxSpot').addEventListener('click', () => handlePadClick('spot'));
+        document.getElementById('fxLaser').addEventListener('click', () => handlePadClick('laser'));
+        document.getElementById('fxFire').addEventListener('click', () => handlePadClick('fire'));
+        document.getElementById('fxStabilize').addEventListener('click', () => handlePadClick('stabilize'));
+
+        // 파티클 생성기
+        function spawnParticles(color, count) {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: rect.width * (0.2 + Math.random() * 0.6),
+                    y: rect.height * 0.75,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: -Math.random() * 7 - 2,
+                    size: Math.random() * 4 + 2,
+                    color: color,
+                    life: 1.0
+                });
+            }
+        }
+
+        // 게임 시작
+        startBtn.addEventListener('click', () => {
+            initAudio();
+
+            isPlaying = true;
+            timeLeft = 60;
+            score = 0;
+            hype = 75;
+            feedbackSurge = false;
+            warningOverlay.classList.add('hidden');
+            clearCue();
+            randomizeTargets();
+            gameModal.classList.add('hidden');
+            cueText.textContent = "공연이 시작되었습니다! 밸런스를 맞춰주세요.";
+
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                playSynthNote(523.25, 'triangle', 0.25, masterGain, now, 0.6);
+                playSynthNote(783.99, 'triangle', 0.35, masterGain, now + 0.12, 0.6);
+            }
+        });
+
+        // 1초 단위 게임 진행 타이머
+        setInterval(() => {
+            if (!isPlaying) return;
+
+            timeLeft--;
+            const mins = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+            const secs = String(timeLeft % 60).padStart(2, '0');
+            timerDisplay.textContent = `${mins}:${secs}`;
+
+            if (timeLeft > 0 && timeLeft % 8 === 0) {
+                randomizeTargets();
+            }
+
+            if (timeLeft > 3 && timeLeft % 7 === 0) {
+                triggerRandomCue();
+            }
+
+            if (activeCue) {
+                cueTimer--;
+                if (cueTimer <= 0) {
+                    hype = Math.max(0, hype - 8);
+                    cueText.textContent = '⏱️ 연출 타이밍을 놓쳤습니다!';
+                    clearCue();
+                }
+            }
+
+            if (!feedbackSurge && !activeCue && timeLeft % 13 === 0 && timeLeft < 55) {
+                feedbackSurge = true;
+                warningOverlay.classList.remove('hidden');
+                cueText.textContent = '⚠️ 출력 간섭 발생! [노이즈 제어] 버튼을 누르세요!';
+                if (feedbackGain && audioCtx) {
+                    feedbackGain.gain.setTargetAtTime(0.08, audioCtx.currentTime, 0.1);
+                }
+            }
+
+            if (timeLeft <= 0 || hype <= 0) {
+                endGame();
+            }
+        }, 1000);
+
+        // 게임 종료
+        function endGame() {
+            isPlaying = false;
+            warningOverlay.classList.add('hidden');
+            if (feedbackGain && audioCtx) {
+                feedbackGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+            }
+
+            let rank = "B (안정적인 무대)";
+            if (score >= 4500 && hype >= 70) rank = "S+ (전설의 라이브 디렉터)";
+            else if (score >= 3000) rank = "A (환상적인 공연 연출)";
+            else if (hype <= 0) rank = "C (무대 중단 - 밸런스 붕괴)";
+
+            modalTitle.textContent = hype <= 0 ? "공연 중단!" : "공연 성료! (SHOW COMPLETE)";
+            modalDesc.innerHTML = `
+                최종 점수: <b class="text-amber-300 text-lg">${score.toLocaleString()}점</b><br>
+                관객 열기: <b class="text-pink-400">${Math.round(hype)}%</b><br>
+                평가 등급: <b class="text-cyan-300 text-base">${rank}</b>
+            `;
+            startBtn.textContent = "앵콜 공연 시작하기";
+            gameModal.classList.remove('hidden');
+        }
+
+        // 메인 렌더링 & 실시간 밸런스 판정 루프 (60fps)
+        function updateAndDraw() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const w = rect.width;
+            const h = rect.height;
+
+            ctx.clearRect(0, 0, w, h);
+
+            const v1 = parseInt(faders[0].value);
+            const v2 = parseInt(faders[1].value);
+            const v3 = parseInt(faders[2].value);
+
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, '#050814');
+            bgGrad.addColorStop(1, `rgba(30, 27, 75, ${0.3 + (v3 / 100) * 0.6})`);
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // 무대 조명 빔
+            const beamAlpha = 0.08 + (v3 / 100) * 0.28;
+            const beamColors = [
+                `rgba(34, 211, 238, ${beamAlpha})`,
+                `rgba(192, 132, 252, ${beamAlpha})`,
+                `rgba(251, 191, 36, ${beamAlpha})`
+            ];
+            for (let i = 0; i < 3; i++) {
+                const startX = w * (0.25 + i * 0.25);
+                const sway = Math.sin(Date.now() * 0.002 + i) * 45;
+                ctx.beginPath();
+                ctx.moveTo(startX, 0);
+                ctx.lineTo(startX - 70 + sway, h * 0.85);
+                ctx.lineTo(startX + 70 + sway, h * 0.85);
+                ctx.closePath();
+                ctx.fillStyle = beamColors[i];
+                ctx.fill();
+            }
+
+            // 바닥 무대 플로어
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, h * 0.8, w, h * 0.2);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, h * 0.8);
+            ctx.lineTo(w, h * 0.8);
+            ctx.stroke();
+
+            // 배경 이퀄라이저 스펙트럼 바 (소리의 움직임 시각화)
+            const barCount = 24;
+            const barWidth = (w * 0.7) / barCount;
+            const startBarX = w * 0.15;
+            for (let i = 0; i < barCount; i++) {
+                const wave = Math.sin(Date.now() * 0.008 + i * 0.6) * 0.5 + 0.5;
+                const activeScale = isPlaying ? ((v1 + v2) / 200) : 0.1;
+                const barH = (12 + wave * 65 * activeScale) + (stagePulse * 18);
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(168, 85, 247, 0.35)';
+                ctx.fillRect(startBarX + i * barWidth, h * 0.8 - barH, barWidth - 3, barH);
+            }
+
+            // 중앙 아티스트 실루엣
+            const bounce = isPlaying ? Math.abs(Math.sin(Date.now() * 0.007)) * (6 + (v1 / 100) * 10) : 0;
+            const centerX = w / 2;
+            const baseY = h * 0.8 - bounce;
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.beginPath();
+            ctx.arc(centerX, baseY - 38, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(centerX, baseY - 28);
+            ctx.lineTo(centerX, baseY - 10);
+            ctx.moveTo(centerX, baseY - 22);
+            ctx.lineTo(centerX - 14, baseY - 32 - bounce * 0.5);
+            ctx.moveTo(centerX, baseY - 22);
+            ctx.lineTo(centerX + 14, baseY - 14);
+            ctx.moveTo(centerX, baseY - 10);
+            ctx.lineTo(centerX - 8, baseY);
+            ctx.moveTo(centerX, baseY - 10);
+            ctx.lineTo(centerX + 8, baseY);
+            ctx.stroke();
+
+            // 특수 효과 비주얼
+            if (activeEffectVisual.alpha > 0) {
+                ctx.save();
+                ctx.globalAlpha = activeEffectVisual.alpha;
+                if (activeEffectVisual.type === 'spot') {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                    ctx.beginPath();
+                    ctx.moveTo(centerX, 0);
+                    ctx.lineTo(centerX - 90, h * 0.8);
+                    ctx.lineTo(centerX + 90, h * 0.8);
+                    ctx.closePath();
+                    ctx.fill();
+                } else if (activeEffectVisual.type === 'laser') {
+                    ctx.strokeStyle = '#e879f9';
+                    ctx.lineWidth = 3;
+                    for (let l = -3; l <= 3; l++) {
+                        ctx.beginPath();
+                        ctx.moveTo(centerX, h * 0.2);
+                        ctx.lineTo(centerX + l * 85, h * 0.8);
+                        ctx.stroke();
+                    }
+                }
+                ctx.restore();
+                activeEffectVisual.alpha = Math.max(0, activeEffectVisual.alpha - 0.03);
+            }
+
+            // 파티클 업데이트
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.2;
+                p.life -= 0.025;
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                } else {
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.globalAlpha = 1.0;
+                }
+            }
+
+            // 관객 실루엣
+            ctx.fillStyle = '#020617';
+            const crowdCount = 18;
+            for (let c = 0; c <= crowdCount; c++) {
+                const cx = (w / crowdCount) * c;
+                const crowdJump = isPlaying ? Math.sin(Date.now() * 0.01 + c) * (hype / 25) : 0;
+                ctx.beginPath();
+                ctx.arc(cx, h - 8 - Math.abs(crowdJump), 14, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            stagePulse = Math.max(0, stagePulse - 0.08);
+
+            // 게임 플레이 중 실시간 밸런스 체크
+            if (isPlaying) {
+                let inZoneCount = 0;
+                const currentVals = [v1, v2, v3];
+
+                for (let i = 0; i < 3; i++) {
+                    const jitter = (Math.random() - 0.5) * 4;
+                    const displayLevel = Math.min(100, Math.max(0, currentVals[i] + jitter));
+                    meters[i].style.height = `${displayLevel}%`;
+
+                    const minOk = targets[i];
+                    const maxOk = targets[i] + targetHeight;
+
+                    if (currentVals[i] >= minOk && currentVals[i] <= maxOk) {
+                        inZoneCount++;
+                        meters[i].classList.remove('bg-red-500');
+                    } else if (currentVals[i] > 88) {
+                        meters[i].classList.add('bg-red-500');
+                    } else {
+                        meters[i].classList.remove('bg-red-500');
+                    }
+                }
+
+                if (feedbackSurge) {
+                    hype = Math.max(0, hype - 0.12);
+                } else if (inZoneCount === 3) {
+                    score += 4;
+                    hype = Math.min(100, hype + 0.08);
+                } else if (inZoneCount === 2) {
+                    score += 2;
+                    hype = Math.min(100, hype + 0.02);
+                } else {
+                    hype = Math.max(0, hype - 0.06);
+                }
+
+                scoreDisplay.textContent = Math.floor(score).toLocaleString();
+                hypeBar.style.width = `${hype}%`;
+                hypeText.textContent = `${Math.round(hype)}%`;
+            }
+
+            requestAnimationFrame(updateAndDraw);
+        }
+
+        requestAnimationFrame(updateAndDraw);
+    </script>
+</body>
+</html>
